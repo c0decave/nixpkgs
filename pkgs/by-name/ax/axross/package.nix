@@ -1,0 +1,163 @@
+{
+  lib,
+  stdenv,
+  python3Packages,
+  fetchFromGitHub,
+  qt6Packages,
+  rsync,
+  versionCheckHook,
+  nix-update-script,
+}:
+
+python3Packages.buildPythonApplication (finalAttrs: {
+  pname = "axross";
+  version = "0.15.189";
+  pyproject = true;
+
+  src = fetchFromGitHub {
+    owner = "c0decave";
+    repo = "axross";
+    tag = "v${finalAttrs.version}";
+    hash = "sha256-+iJvD/ICPoPItPmdVqo1YF4sl6fkaZ2PnbHPChgVcrA=";
+  };
+
+  # The build-system floors (setuptools 84.1.0, wheel 0.46.2) are for pip
+  # users; nixpkgs builds with its own setuptools.
+  postPatch = ''
+    substituteInPlace pyproject.toml \
+      --replace-fail '"setuptools>=84.1.0", "wheel>=0.46.2"' '"setuptools"'
+  '';
+
+  build-system = with python3Packages; [ setuptools ];
+
+  nativeBuildInputs = [ qt6Packages.wrapQtAppsHook ];
+
+  buildInputs = [
+    qt6Packages.qtbase
+    qt6Packages.qtmultimedia
+    qt6Packages.qtsvg
+  ]
+  ++ lib.optionals stdenv.hostPlatform.isLinux [ qt6Packages.qtwayland ];
+
+  dependencies =
+    with python3Packages;
+    [
+      cryptography
+      keyring
+      paramiko
+      pillow
+      pygments
+      pyqt6
+      pysocks
+      watchdog
+    ]
+    # The extras most people ask for. Every backend is optional at run time;
+    # the others are in optional-dependencies below. Not "dns": its floor
+    # (dnspython 2.9.2) is newer than nixpkgs' dnspython.
+    ++ lib.concatMap (extra: finalAttrs.passthru.optional-dependencies.${extra}) [
+      "adb"
+      "archive"
+      "encoding"
+      "magic"
+      "media"
+      "metadata"
+      "s3"
+      "smb"
+      "webdav"
+    ];
+
+  # Names as in pyproject.toml. Left out: "git" and "mongo" (nixpkgs has
+  # urllib3 and pymongo older than the floors upstream sets for them),
+  # "sift", "voice" and "chat" (not packaged here, not checked), and "all"
+  # (the union of the others).
+  optional-dependencies = with python3Packages; {
+    smb = [ smbprotocol ];
+    webdav = [
+      defusedxml
+      requests
+    ];
+    s3 = [ boto3 ];
+    azure = [
+      azure-storage-blob
+      azure-storage-file-share
+    ];
+    onedrive = [
+      msal
+      requests
+    ];
+    gdrive = [
+      google-api-python-client
+      google-auth-httplib2
+      google-auth-oauthlib
+    ];
+    dropbox = [ dropbox ];
+    fuse = [ fusepy ];
+    winrm = [ pywinrm ];
+    wmi = [ impacket ];
+    exchange = [ exchangelib ];
+    adb = [ adb-shell ] ++ adb-shell.optional-dependencies.usb;
+    archive = [
+      py7zr
+      rarfile
+    ]
+    ++ lib.optionals (pythonOlder "3.14") [ backports-zstd ];
+    tftp = [ tftpy ];
+    postgres = [ psycopg ];
+    redis = [ redis ];
+    dns = [ dnspython ];
+    magic = [ puremagic ];
+    encoding = [ chardet ];
+    snmp = [ pysnmp ];
+    ldap = [ ldap3 ];
+    mac = [ manuf ];
+    bluetooth-raw = [ bumble ];
+    whois = [ ipwhois ];
+    ntp = [ ntplib ];
+    metadata = [ pypdf ];
+    media = [ numpy ];
+  };
+
+  dontWrapQtApps = true;
+
+  preFixup = ''
+    makeWrapperArgs+=(
+      "''${qtWrapperArgs[@]}"
+      # the update check is for the releases on GitHub, Nix updates the package
+      --set AXROSS_NO_UPDATE_CHECK 1
+      # the rsync backend
+      --prefix PATH : ${lib.makeBinPath [ rsync ]}
+    )
+  '';
+
+  postInstall = ''
+    install -Dm644 build/axross.desktop -t $out/share/applications
+    install -Dm644 build/axross.svg -t $out/share/icons/hicolor/scalable/apps
+  '';
+
+  pythonImportsCheck = [ "axross" ];
+
+  # The test suite (about 1800 files) needs a Qt platform plugin, network
+  # services and tools that the build sandbox does not provide.
+  doCheck = false;
+
+  nativeInstallCheckInputs = [ versionCheckHook ];
+  doInstallCheck = true;
+
+  passthru.updateScript = nix-update-script { };
+
+  meta = {
+    description = "Multi-protocol file manager with a scripting API and an MCP server";
+    longDescription = ''
+      Browse SFTP, SMB, S3, WebDAV, Android (ADB), archives and many more
+      protocols in one window, with a scripting API and a Model Context
+      Protocol server. Every protocol backend is an optional Python
+      dependency; the Connection Manager greys out those that are missing.
+    '';
+    homepage = "https://github.com/c0decave/axross";
+    changelog = "https://github.com/c0decave/axross/blob/v${finalAttrs.version}/CHANGELOG.md";
+    license = lib.licenses.asl20;
+    mainProgram = "axross";
+    maintainers = with lib.maintainers; [ c0decave ];
+    platforms = lib.platforms.linux;
+  };
+})
