@@ -1,0 +1,87 @@
+{
+  lib,
+  stdenv,
+  rustPlatform,
+  bashInteractive,
+  fetchFromGitHub,
+  installShellFiles,
+  versionCheckHook,
+  nix-update-script,
+}:
+
+rustPlatform.buildRustPackage (finalAttrs: {
+  pname = "axross-displayforge";
+  version = "0.1.0";
+
+  src = fetchFromGitHub {
+    owner = "c0decave";
+    repo = "axross-displayforge";
+    tag = "v${finalAttrs.version}";
+    hash = "sha256-h4qMHjumPy8jE4qzczZrFz7Vox3/o3AZ4ORbIoG5agw=";
+  };
+
+  cargoHash = "sha256-vOeIbcuKorZDintWXnAL2dYTys2clJxNHMOqOnFRKZY=";
+
+  # Only the command line program is built: the workspace's default-members
+  # leave out the Qt Quick GUI (crates/gui, axross-displayforge-gui). It
+  # talks to X11, wlroots, KDE Plasma and GNOME with pure Rust crates
+  # (x11rb, wayland-client, zbus), so there are no native dependencies.
+
+  nativeBuildInputs = [ installShellFiles ];
+
+  # The X11 tests start a private Xvfb and skip themselves when there is none
+  # (there is none in the build sandbox); the Wayland and D-Bus backends are
+  # tested against mock servers over sockets.
+
+  # The completion test sources the bash completion script, which needs the
+  # compgen builtin (not in stdenv's bash, which is built without readline).
+  nativeCheckInputs = [ bashInteractive ];
+
+  checkFlags = [
+    # expects env(1) at /usr/bin/env or /bin/env, which the build sandbox
+    # does not have; without it the program empties the variables instead
+    "--skip=a_daemon_for_a_second_session_gets_nothing_of_the_first_sessions_display"
+  ];
+
+  postInstall = ''
+    install -Dm644 dist/axross-displayforge.service -t $out/lib/systemd/user
+    substituteInPlace $out/lib/systemd/user/axross-displayforge.service \
+      --replace-fail '@BINDIR@' "$out/bin"
+  ''
+  + lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
+    mkdir man
+    $out/bin/axross-displayforge man --dir man
+    installManPage man/*.1
+
+    installShellCompletion --cmd axross-displayforge \
+      --bash <($out/bin/axross-displayforge completions bash) \
+      --fish <($out/bin/axross-displayforge completions fish) \
+      --zsh <($out/bin/axross-displayforge completions zsh)
+  '';
+
+  nativeInstallCheckInputs = [ versionCheckHook ];
+  doInstallCheck = true;
+
+  passthru.updateScript = nix-update-script { };
+
+  meta = {
+    description = "Monitor, output and graphics card configuration for X11 and Wayland compositors, a replacement for xrandr";
+    longDescription = ''
+      Mode, refresh rate, position, rotation, scale, primary output and
+      mirroring from the command line, with profiles that are recognised by
+      the monitors' EDID and applied when monitors are plugged in. Works on
+      X11, wlroots compositors (sway, Hyprland, river), KDE Plasma and
+      GNOME. This package contains the command line program only, not the
+      Qt GUI.
+    '';
+    homepage = "https://github.com/c0decave/axross-displayforge";
+    changelog = "https://github.com/c0decave/axross-displayforge/releases/tag/v${finalAttrs.version}";
+    license = with lib.licenses; [
+      asl20
+      mit
+    ];
+    mainProgram = "axross-displayforge";
+    maintainers = with lib.maintainers; [ c0decave ];
+    platforms = lib.platforms.linux;
+  };
+})
