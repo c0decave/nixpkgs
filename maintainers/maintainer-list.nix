@@ -4640,6 +4640,11 @@
     githubId = 510553;
     name = "Jos van Bakel";
   };
+  c0decave = {
+    name = "c0decave";
+    github = "c0decave";
+    githubId = 25455192;
+  };
   c2fc2f = {
     name = "c2fc2f";
     github = "c2fc2f";
